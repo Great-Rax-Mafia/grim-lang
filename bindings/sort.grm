@@ -1,0 +1,282 @@
+// In-place sorting algorithms for List<T>.
+//
+//   import list
+//   import sort
+//
+//   List<i32> values;
+//   values.add(3); values.add(1); values.add(2);
+//   sort(&values);          // ascending; heap sort
+//   sort_desc(&values);     // descending
+//   values.delete();
+//
+// Generic algorithms require an ordered scalar type (integers, floats, bool,
+// char, or pointers). There are no function pointers/comparators, so strings
+// have dedicated helpers: sort_strings() and sort_strings_desc().
+//
+// All functions sort in place and do not allocate except merge_sort(), which
+// uses one temporary allocation.
+
+import list
+
+// ---------------------------------------------------------------- primitives
+
+fn reverse<T>(List<T>* a): void {
+    if (a.count < 2) {
+        return;
+    }
+    u64 i = 0;
+    u64 j = a.count - 1;
+    while (i < j) {
+        T temp = a.items[i];
+        a.items[i] = a.items[j];
+        a.items[j] = temp;
+        i += 1;
+        j -= 1;
+    }
+}
+
+// ----------------------------------------------------------- O(n^2) algorithms
+
+fn bubble_sort<T>(List<T>* a): void {
+    u64 n = a.count;
+    if (n < 2) {
+        return;
+    }
+    for (u64 i = 0; i < n; i++) {
+        bool swapped = false;
+        u64 limit = n - i;
+        for (u64 j = 0; j + 1 < limit; j++) {
+            if (a.items[j] > a.items[j + 1]) {
+                T temp = a.items[j];
+                a.items[j] = a.items[j + 1];
+                a.items[j + 1] = temp;
+                swapped = true;
+            }
+        }
+        if (!swapped) {
+            break;
+        }
+    }
+}
+
+fn insertion_sort<T>(List<T>* a): void {
+    u64 n = a.count;
+    for (u64 i = 1; i < n; i++) {
+        T key = a.items[i];
+        u64 j = i;
+        while (j > 0 && a.items[j - 1] > key) {
+            a.items[j] = a.items[j - 1];
+            j -= 1;
+        }
+        a.items[j] = key;
+    }
+}
+
+fn selection_sort<T>(List<T>* a): void {
+    u64 n = a.count;
+    for (u64 i = 0; i < n; i++) {
+        u64 best = i;
+        for (u64 j = i + 1; j < n; j++) {
+            if (a.items[j] < a.items[best]) {
+                best = j;
+            }
+        }
+        if (best != i) {
+            T temp = a.items[i];
+            a.items[i] = a.items[best];
+            a.items[best] = temp;
+        }
+    }
+}
+
+// ------------------------------------------------------------ merge sort
+
+fn merge_sort<T>(List<T>* a): void {
+    u64 n = a.count;
+    if (n < 2) {
+        return;
+    }
+    T* temp = (T*)alloc(n * sizeof(T));
+    u64 width = 1;
+    while (width < n) {
+        u64 left = 0;
+        while (left < n) {
+            u64 mid = left + width;
+            if (mid > n) {
+                mid = n;
+            }
+            u64 right = left + width * 2;
+            if (right > n) {
+                right = n;
+            }
+            u64 i = left;
+            u64 j = mid;
+            u64 k = left;
+            while (i < mid && j < right) {
+                if (a.items[i] <= a.items[j]) {
+                    temp[k] = a.items[i];
+                    i += 1;
+                } else {
+                    temp[k] = a.items[j];
+                    j += 1;
+                }
+                k += 1;
+            }
+            while (i < mid) {
+                temp[k] = a.items[i];
+                i += 1;
+                k += 1;
+            }
+            while (j < right) {
+                temp[k] = a.items[j];
+                j += 1;
+                k += 1;
+            }
+            left += width * 2;
+        }
+        for (u64 i = 0; i < n; i++) {
+            a.items[i] = temp[i];
+        }
+        width *= 2;
+    }
+    free(temp);
+}
+
+// ------------------------------------------------------------- quick sort
+
+fn _sort_quick_partition<T>(List<T>* a, u64 lo, u64 hi): u64 {
+    u64 mid = lo + (hi - lo) / 2;
+    T pivot_swap = a.items[mid];
+    a.items[mid] = a.items[hi];
+    a.items[hi] = pivot_swap;
+    T pivot = a.items[hi];
+
+    u64 store = lo;
+    for (u64 i = lo; i < hi; i++) {
+        if (a.items[i] <= pivot) {
+            T temp = a.items[i];
+            a.items[i] = a.items[store];
+            a.items[store] = temp;
+            store += 1;
+        }
+    }
+    T temp = a.items[store];
+    a.items[store] = a.items[hi];
+    a.items[hi] = temp;
+    return store;
+}
+
+fn _sort_quick_range<T>(List<T>* a, u64 lo, u64 hi): void {
+    if (lo >= hi) {
+        return;
+    }
+    u64 pivot = _sort_quick_partition(a, lo, hi);
+    if (pivot > lo) {
+        _sort_quick_range(a, lo, pivot - 1);
+    }
+    if (pivot < hi) {
+        _sort_quick_range(a, pivot + 1, hi);
+    }
+}
+
+fn quick_sort<T>(List<T>* a): void {
+    if (a.count < 2) {
+        return;
+    }
+    _sort_quick_range(a, 0, a.count - 1);
+}
+
+// -------------------------------------------------------------- heap sort
+
+fn _sort_sift_down<T>(List<T>* a, u64 start, u64 end): void {
+    u64 root = start;
+    while (root * 2 + 1 <= end) {
+        u64 child = root * 2 + 1;
+        if (child + 1 <= end && a.items[child] < a.items[child + 1]) {
+            child += 1;
+        }
+        if (a.items[root] < a.items[child]) {
+            T temp = a.items[root];
+            a.items[root] = a.items[child];
+            a.items[child] = temp;
+            root = child;
+        } else {
+            break;
+        }
+    }
+}
+
+fn heap_sort<T>(List<T>* a): void {
+    u64 n = a.count;
+    if (n < 2) {
+        return;
+    }
+    u64 start = n / 2;
+    while (start > 0) {
+        start -= 1;
+        _sort_sift_down(a, start, n - 1);
+    }
+    u64 end = n - 1;
+    while (end > 0) {
+        T temp = a.items[0];
+        a.items[0] = a.items[end];
+        a.items[end] = temp;
+        end -= 1;
+        _sort_sift_down(a, 0, end);
+    }
+}
+
+// ------------------------------------------------------------------ defaults
+
+// Recommended default: O(n log n), in-place, no recursion.
+fn sort<T>(List<T>* a): void {
+    heap_sort(a);
+}
+
+fn sort_desc<T>(List<T>* a): void {
+    sort(a);
+    reverse(a);
+}
+
+// --------------------------------------------------------------- string sort
+
+fn string_compare(string a, string b): i32 {
+    u64 an = a.length();
+    u64 bn = b.length();
+    u64 n = an < bn ? an : bn;
+    for (u64 i = 0; i < n; i++) {
+        char ca = a[i];
+        char cb = b[i];
+        if (ca < cb) {
+            return -1;
+        }
+        if (ca > cb) {
+            return 1;
+        }
+    }
+    if (an < bn) {
+        return -1;
+    }
+    if (an > bn) {
+        return 1;
+    }
+    return 0;
+}
+
+fn sort_strings(List<string>* a): void {
+    u64 n = a.count;
+    for (u64 i = 1; i < n; i++) {
+        string key = a.items[i];
+        u64 j = i;
+        while (j > 0 && string_compare(a.items[j - 1], key) > 0) {
+            a.items[j] = a.items[j - 1];
+            j -= 1;
+        }
+        a.items[j] = key;
+    }
+}
+
+fn sort_strings_desc(List<string>* a): void {
+    sort_strings(a);
+    reverse(a);
+}

@@ -1,0 +1,31 @@
+struct Dog {
+    string name;
+    i32 age;
+};
+
+struct Human {
+    string name;
+    i32 age;
+};
+
+fn SetAge(Human* h, i32 new_age = 0): void {
+    h.age = new_age;
+}
+
+fn SetAge(Dog* d, i32 new_age = 0): void {
+    d.age = new_age;
+}
+
+fn main(): i32 {
+    Dog d;
+    Human h;
+    println(d.age);
+    println(h.age);
+    d.name.set("Rex");
+    d.SetAge(5);
+    h.SetAge(10);
+    println(d.name);
+    println(d.age);
+    println(h.age);
+    return 0;
+}

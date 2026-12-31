@@ -1,0 +1,37 @@
+{
+  "name": "grimlang",
+  "displayName": "GrimLang",
+  "description": "GrimLang (.grm) syntax highlighting for Visual Studio Code.",
+  "version": "0.1.0",
+  "publisher": "grimlang",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.60.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "grimlang",
+        "aliases": [
+          "GrimLang",
+          "grimlang",
+          "grim"
+        ],
+        "extensions": [
+          ".grm"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "grimlang",
+        "scopeName": "source.grim",
+        "path": "./syntaxes/grimlang.tmLanguage.json"
+      }
+    ]
+  }
+}

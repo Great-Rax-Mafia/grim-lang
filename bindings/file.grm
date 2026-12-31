@@ -1,0 +1,65 @@
+// Python-like file I/O for GrimLang.
+//
+//   import file
+//
+//   File f = open("geeks.txt");
+//   string content = f.read();
+//   println(content);
+//   f.close();
+//
+// Modes are the normal C fopen modes: "r", "w", "a", "rb", "wb", etc.
+// open() accepts an optional mode and defaults to "r".
+
+import error
+
+struct File {
+    void* handle;
+    bool ok;
+    Error error;
+};
+
+fn open(string path, string mode = "r"): File {
+    File f;
+    f.handle = file_open(path, mode);
+    f.ok = f.handle != null;
+    if (f.ok) {
+        f.error = Error.NONE;
+    } else {
+        f.error = Error.IO;
+    }
+    return f;
+}
+
+// Read from the current position to the end of the file.
+fn read(File* f): string {
+    if (f.handle == null) {
+        f.error = Error.IO;
+        return "";
+    }
+    f.error = Error.NONE;
+    return file_read_all(f.handle);
+}
+
+// Write the string as UTF-8 and return whether the whole write succeeded.
+fn write(File* f, string content): bool {
+    if (f.handle == null) {
+        f.error = Error.IO;
+        return false;
+    }
+    bool written = file_write(f.handle, content);
+    if (written) {
+        f.error = Error.NONE;
+    } else {
+        f.error = Error.IO;
+    }
+    return written;
+}
+
+fn close(File* f): void {
+    if (f.handle != null) {
+        file_close(f.handle);
+        f.handle = null;
+        f.ok = false;
+        f.error = Error.NONE;
+    }
+}

@@ -1,0 +1,38 @@
+import ../bindings/list.grm
+import ../bindings/sort.grm
+
+fn show_ints(List<i32>* values): void {
+    for (u64 i = 0; i < values.count; i++) {
+        print(values.items[i], " ");
+    }
+    println();
+}
+
+fn main() {
+    List<i32> values;
+    values.add(5); values.add(2); values.add(9);
+    values.add(1); values.add(5); values.add(3);
+
+    sort(&values);
+    print("ascending:  ");
+    show_ints(&values);
+
+    sort_desc(&values);
+    print("descending: ");
+    show_ints(&values);
+    values.delete();
+
+    List<string> words;
+    words.add("pear");
+    words.add("apple");
+    words.add("banana");
+    words.add("apple");
+
+    sort_strings(&words);
+    print("words:      ");
+    for (u64 i = 0; i < words.count; i++) {
+        print(words.items[i], " ");
+    }
+    println();
+    words.delete();
+}

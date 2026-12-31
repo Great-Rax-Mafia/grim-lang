@@ -1,0 +1,14 @@
+// Image API smoke example: CPU-side image creation and pixel access.
+// This does not need a window or a display.
+import "../bindings/raylib.grm"
+
+fn main() {
+    Image img = GenImageColor(32, 32, BLUE);
+    ImageDrawCircle(&img, 16, 16, 12, RED);
+
+    Color center = GetImageColor(img, 16, 16);
+    println("image ", img.width, "x", img.height,
+            " center=", center.r, ",", center.g, ",", center.b);
+
+    UnloadImage(img);
+}

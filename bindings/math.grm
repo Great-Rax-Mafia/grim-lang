@@ -1,0 +1,134 @@
+// C-style float math helpers.
+//
+// These names intentionally match <math.h> (`sinf`, `cosf`, `sqrtf`, ...).
+// They are externs, so the program needs the C math library; grimc links
+// `-lm` on its own, other build setups have to pass it themselves.
+//
+// The f32 suffix is C's `float` family. The unsuffixed names are the f64
+// family. `abs` is overloaded for i32, i64, f32, and f64.
+
+extern fn sinf(f32 x): f32;
+extern fn cosf(f32 x): f32;
+extern fn tanf(f32 x): f32;
+extern fn asinf(f32 x): f32;
+extern fn acosf(f32 x): f32;
+extern fn atanf(f32 x): f32;
+extern fn atan2f(f32 y, f32 x): f32;
+
+extern fn sqrtf(f32 x): f32;
+extern fn cbrtf(f32 x): f32;
+extern fn powf(f32 x, f32 y): f32;
+extern fn expf(f32 x): f32;
+extern fn exp2f(f32 x): f32;
+extern fn logf(f32 x): f32;
+extern fn log2f(f32 x): f32;
+extern fn log10f(f32 x): f32;
+
+extern fn floorf(f32 x): f32;
+extern fn ceilf(f32 x): f32;
+extern fn truncf(f32 x): f32;
+extern fn roundf(f32 x): f32;
+extern fn fmodf(f32 x, f32 y): f32;
+
+extern fn fabsf(f32 x): f32;
+extern fn fminf(f32 x, f32 y): f32;
+extern fn fmaxf(f32 x, f32 y): f32;
+extern fn copysignf(f32 x, f32 y): f32;
+extern fn hypotf(f32 x, f32 y): f32;
+
+// f64 variants: the unsuffixed C math functions, for double precision code
+// (large magnitudes like SI units in astronomy need the extra range/precision).
+extern fn sin(f64 x): f64;
+extern fn cos(f64 x): f64;
+extern fn tan(f64 x): f64;
+extern fn asin(f64 x): f64;
+extern fn acos(f64 x): f64;
+extern fn atan(f64 x): f64;
+extern fn atan2(f64 y, f64 x): f64;
+
+extern fn sqrt(f64 x): f64;
+extern fn cbrt(f64 x): f64;
+extern fn pow(f64 x, f64 y): f64;
+extern fn exp(f64 x): f64;
+extern fn exp2(f64 x): f64;
+extern fn log(f64 x): f64;
+extern fn log2(f64 x): f64;
+extern fn log10(f64 x): f64;
+
+extern fn floor(f64 x): f64;
+extern fn ceil(f64 x): f64;
+extern fn trunc(f64 x): f64;
+extern fn round(f64 x): f64;
+extern fn fmod(f64 x, f64 y): f64;
+
+extern fn fabs(f64 x): f64;
+extern fn fmin(f64 x, f64 y): f64;
+extern fn fmax(f64 x, f64 y): f64;
+extern fn copysign(f64 x, f64 y): f64;
+extern fn hypot(f64 x, f64 y): f64;
+
+f32! PI = 3.14159265358979323846;
+f32! TAU = 6.28318530717958647692;
+f32! HALF_PI = 1.57079632679489661923;
+f32! DEG2RAD = 0.01745329251994329577;
+f32! RAD2DEG = 57.2957795130823208768;
+f32! MATH_EPSILON = 0.000001;
+
+fn abs(i32 x): i32 {
+    if (x < 0) { return -x; }
+    return x;
+}
+
+fn abs(i64 x): i64 {
+    if (x < 0) { return -x; }
+    return x;
+}
+
+fn abs(f32 x): f32 {
+    return fabsf(x);
+}
+
+fn abs(f64 x): f64 {
+    return fabs(x);
+}
+
+fn sqrf(f32 x): f32 {
+    return x * x;
+}
+
+fn invsqrtf(f32 x): f32 {
+    return 1.0 / sqrtf(x);
+}
+
+fn clampf(f32 v, f32 lo, f32 hi): f32 {
+    if (v < lo) { return lo; }
+    if (v > hi) { return hi; }
+    return v;
+}
+
+fn lerpf(f32 a, f32 b, f32 t): f32 {
+    return a + (b - a) * t;
+}
+
+fn signf(f32 v): f32 {
+    if (v > 0.0) { return 1.0; }
+    if (v < 0.0) { return -1.0; }
+    return 0.0;
+}
+
+fn smoothstepf(f32 edge0, f32 edge1, f32 x): f32 {
+    f32 t = clampf((x - edge0) / (edge1 - edge0), 0.0, 1.0);
+    return t * t * (3.0 - 2.0 * t);
+}
+
+fn deg_to_rad(f32 deg): f32 {
+    return deg * DEG2RAD;
+}
+
+fn rad_to_deg(f32 rad): f32 {
+    return rad * RAD2DEG;
+}
+
+fn nearly_equal(f32 a, f32 b, f32 epsilon = MATH_EPSILON): bool {
+    return fabsf(a - b) <= epsilon;
+}

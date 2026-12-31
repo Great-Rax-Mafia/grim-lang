@@ -1,0 +1,29 @@
+// String utility examples.
+import "../bindings/strings.grm"
+import "../bindings/list.grm"
+
+fn main() {
+    string input = "a,b,,c,";
+    List<string> parts = input.split(",");
+
+    println("count=", parts.count);
+    println(parts.items[0], "|", parts.items[1], "|",
+            parts.items[2], "|", parts.items[3], "|", parts.items[4]);
+    println(parts.join(" / "));
+    parts.delete();
+
+    string spaced = "  hello \t";
+    println("[", spaced.trim(), "]");
+
+    string hello = "hello";
+    println(hello.starts_with("he"), " ",
+            hello.ends_with("lo"), " ",
+            hello.contains("ell"));
+    println(hello.find("l"), " ", hello.find("z"));
+
+    string phrase = "hello world";
+    println(phrase.replace("l", "L"));
+
+    string mixed = "HeLLo";
+    println(mixed.to_upper(), " ", mixed.to_lower());
+}

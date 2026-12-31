@@ -1,0 +1,18 @@
+# Small sample used by examples/obj_load.grm and the test suite.
+mtllib obj_sample.mtl
+
+v 0 0 0
+v 1 0 0
+v 0 1 0
+v 1 1 0
+
+vt 0 0
+vt 1 0
+vt 0 1
+vt 1 1
+
+usemtl A
+f 1/1 2/2 3/3
+
+usemtl B
+f 2/2 4/4 3/3

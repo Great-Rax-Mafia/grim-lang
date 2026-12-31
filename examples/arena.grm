@@ -1,0 +1,28 @@
+struct Arena {
+    void *buffer;
+    u32 offset;
+    u32 capacity;
+};
+
+fn init(Arena* arena, u32 default_arena_size = 8192): void {
+    arena.buffer = alloc(default_arena_size);
+    arena.offset = 0;
+    arena.capacity = default_arena_size;
+}
+
+fn alloc(Arena* arena, u32 size): void* {
+    u32 aligned_offset = arena.offset;
+    
+    u32 offset_delta = aligned_offset % 16;
+    if(offset_delta != 0){
+        aligned_offset = aligned_offset - offset_delta + 16;
+    }
+
+    if(aligned_offset + size > arena.capacity){
+        return nullptr;
+    }
+    
+    void *ptr = (u8*)arena.buffer + aligned_offset;
+    arena.offset = aligned_offset + size;
+    return ptr;
+}

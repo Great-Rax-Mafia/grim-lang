@@ -1,0 +1,409 @@
+# GrimLang Language Design
+
+**Status: preview 0.1.0 (major version 0).** The language is under active
+development; breaking changes are possible until a 1.0.0 release. This document
+describes GrimLang as implemented by `grimc`, rather than a wish list: features
+described here are present in the compiler and standard binding libraries.
+
+## Overview
+
+GrimLang is a small, statically typed, C-like language that transpiles to a
+single C11 translation unit. It targets systems and game code: pointers,
+explicit memory management, and C ABI compatibility remain visible, while
+structs, strings, overloads, generics, and a small optional standard library
+remove the most repetitive C boilerplate.
+
+The core design principle is that convenience is built on top of C-level
+primitives, not hidden behind a runtime. A program that does not use the
+standard libraries still consists of ordinary data, pointers, and functions.
+
+## Design Principles
+
+1. **Predictable machine model.** Raw pointers are unchecked, arrays are not
+   bounds checked, and there is no tracing garbage collector or borrow checker.
+2. **C ABI as the boundary.** Struct layouts, calling conventions, and extern
+   declarations mirror C. The generated program is self-contained C11.
+3. **Explicit ownership.** Raw allocations are released with `free`; scope
+   cleanup can be registered explicitly with `defer`. There are no hidden
+   destructors or implicit RAII scopes.
+4. **Optional convenience.** String utilities, duplicate-free dynamic arrays,
+   file I/O, OBJ loading, and raylib bindings are library files. They do not add
+   compiler special cases beyond the language features they use.
+5. **Compile-time abstraction.** Generics are monomorphized. Runtime `Type`
+   descriptors and runtime reflection are intentionally absent.
+
+## Compilation Model
+
+The compiler pipeline is:
+
+```text
+source files -> lexer -> parser -> semantic analysis -> C11 generation
+```
+
+`import` files are resolved and deduplicated before semantic analysis. All
+source files form one global namespace. The generated C file contains the
+runtime, struct definitions, globals, prototypes, functions, and a wrapper
+`main` that initializes globals and calls the GrimLang `main`.
+
+Names beginning with `grim_` are reserved for generated code. C keywords used
+as GrimLang identifiers are renamed in the generated output.
+
+## Lexical Conventions
+
+- Line comments use `//`; block comments use `/* ... */`.
+- Numeric separators are `_` in decimal, hexadecimal, binary, octal, and
+  floating-point literals.
+- Floating-point literals follow C syntax and may use `f`/`F` for `f32` or
+  `l`/`L` for `f64`.
+- Character literals are UTF-32 code points. Strings use double quotes; `c"..."`
+  denotes a UTF-8 C string literal of type `cstr`.
+- `import` is a keyword and cannot be used as an identifier.
+
+## Types
+
+### Primitive Types
+
+| Type | Meaning |
+|---|---|
+| `i8`, `i16`, `i32`, `i64` | Signed integers |
+| `u8`, `u16`, `u32`, `u64` | Unsigned integers |
+| `f16`, `f32`, `f64` | Floating-point numbers |
+| `bool` | 1-byte boolean |
+| `char` | UTF-32 code point (4 bytes) |
+| `void` | No value; mainly for pointers and function returns |
+| `string` | Managed UTF-32 string value |
+| `cstr` | UTF-8 C string pointer (`u8*`) |
+| `nullptr` | `void*` type spelling and null pointer constant |
+
+`T*` is a pointer. Pointer member access uses `.`, not `->`. Fixed-size arrays
+use `T name[N]`, where `N` is an integer constant expression. Arrays decay to
+pointers in the usual C manner and carry no runtime length.
+
+`null` and `nullptr` are null pointer constants; either can initialize or be
+compared with any pointer type.
+
+### Structs
+
+Structs are distinct named types; no `typedef` is required. A struct
+declaration zero-initializes the value before an initializer list is applied:
+
+```grim
+struct Person {
+    i32 age;
+    string name;
+};
+
+Person p;                 // zero-initialized
+Person q = { 42, "Ada" }; // positional or designated initializers
+```
+
+Structs may contain pointers, fixed arrays, strings, and other structs. Default
+field initializers are not supported. Initializer lists are allowed wherever
+the target type is statically known: declarations, assignments, returns,
+function arguments, and default parameter values.
+
+### Indexed Fields
+
+A struct may mark at most one pointer or fixed-array field with `@`:
+
+```grim
+struct List<T> {
+    @T* items;
+    u64 count;
+    u64 capacity;
+};
+```
+
+`value[i]` is exactly `value.field[i]`. It does not call a function, dispatch,
+check bounds, or consult a length. It preserves lvalue behavior, so assignment,
+address-of, and member access work through the backing field. Indexing a struct
+pointer still means C pointer indexing; dereference first to use the indexed
+field (`(*p)[i]`). Structs with no `@` field are not indexable, and structs with
+multiple table fields should omit the marker.
+
+### Enums
+
+Enums are distinct `i32`-backed types whose members are scoped to the enum:
+
+```grim
+enum Mode { IDLE = 0, MOVE, ATTACK = 10 };
+
+Mode current = IDLE;        // contextual member
+Mode explicit = Mode.IDLE;  // qualified member
+```
+
+Members with no explicit value auto-increment. Members are not global
+identifiers; a bare member is resolved only when an expected enum type is
+known (declarations, assignments, returns, arguments, defaults, initializer
+lists, and equality). Ordinary identifiers shadow enum members. Members of
+different enums never compare equal or assign to each other, even when their
+integer values match. Conversion to or from the underlying `i32` is explicit
+with a cast; arithmetic on enum values is not allowed.
+
+### Const Values
+
+`T! name = expr;` declares a constant of type `T`. Constants must be
+initialized and cannot be assigned through their name. Constness is enforced by
+the front end; raw pointers can still alias and modify the underlying storage.
+
+### Generics
+
+Generic declarations introduce type parameters with angle brackets:
+
+```grim
+struct Box<T> {
+    T value;
+};
+
+fn get<T>(Box<T>* box): T {
+    return box.value;
+}
+
+fn set<T>(Box<T>* box, T value): void {
+    box.value = value;
+}
+
+Box<i32> n;
+n.set(42);
+println(n.get());
+```
+
+Type parameters are monomorphized. `Box<i32>` and `Box<string>` become distinct
+C types with distinct function instances. Type arguments are inferred from
+function arguments and method receivers; there is currently no explicit
+type-argument syntax at call sites and no trait/constraint system.
+
+Nested applications such as `List<List<i32>>` and multiple type parameters such
+as `Pair<A, B>` are supported.
+
+### Function Pointer Types
+
+A function pointer type is written as `fn(parameter types): return type`:
+
+```grim
+fn(i32, i32): i32 add_callback;
+```
+
+Function pointers may appear in variables, parameters, return types, struct
+fields, arrays, and C bindings. A function name is accepted where an expected
+function-pointer type selects a matching overload; `&function` is also valid.
+Calling through a pointer uses ordinary call syntax. Function pointers are
+scalar values, compare with `==`/`!=`, and may be initialized with `null`.
+
+C callback parameters are emitted as function-pointer typedefs. Function
+pointer types cannot represent C-variadic callbacks or `va_list`, and const
+pointer qualifiers are not yet part of the type system.
+
+### Runtime Type Information
+
+There is no runtime type descriptor. The former first-class `Type` experiment
+(runtime size/alignment values and type-name expressions) has been removed.
+Types exist only at compile time. `sizeof(type)` remains a compile-time
+operation.
+
+## Declarations and Functions
+
+Functions are declared with `fn`; the return type follows the parameter list
+and defaults to `void`:
+
+```grim
+fn add(i32 a, i32 b = 1): i32 {
+    return a + b;
+}
+```
+
+Declarations of the same type may be comma-separated:
+
+```grim
+f32 side_a, side_b, side_c;
+i32 x = 1, y = x + 2;
+```
+
+All names share the written type, including pointer and `!` const qualifiers;
+different types require separate declarations.
+
+Functions support:
+
+- overloading by parameter types
+- default arguments at the end of the parameter list
+- read-only parameters written with `!` after the type (`i32! value`)
+- methods by treating a function whose first parameter is a struct pointer as
+  a method (`value.method(args)`)
+- external declarations with `extern fn` and no body
+
+`main` takes no parameters and returns `void` or `i32`. The compiler emits a C
+`main` wrapper for it.
+
+## Strings
+
+A `string` is a managed value with a code-point buffer, length, and capacity.
+It is not a C string. Use `.length()` for the number of code points; `.len` and
+`.cap` are internal and rejected by the compiler.
+
+Built-in methods:
+
+| Method | Result |
+|---|---|
+| `.length()` | Number of code points (`u64`) |
+| `.set(other)` | Copy another string into this value |
+| `.append(other)` | Append another string |
+| `.clear()` | Set length to zero |
+| `.clone()` | Deep copy |
+| `.substring(start, length)` | Copy a code-point range |
+| `.equals(other)` | Compare code points (`bool`) |
+| `.to_cstr()` | Allocate a UTF-8 `cstr`; caller owns and frees it |
+
+String assignment is a shallow copy of the string value, like assignment of a C
+struct. Use `.clone()` for an independent buffer. `+` concatenates strings and
+`+=` appends in place. `==` and `!=` are rejected; use `.equals()`.
+
+String buffers are owned by the runtime and released at program exit. There is
+no per-scope reclamation, no tracing GC, and no explicit `.free()` method.
+Remaining buffers are released by an `atexit` cleanup. The `.data` field is a
+read-only view of the buffer; it must not be passed to `free` or `realloc`.
+
+## Memory Model
+
+Raw memory uses the C-style allocation interface:
+
+```grim
+void* alloc(u64 bytes);           // zeroed allocation
+void* malloc(u64 bytes);          // uninitialized allocation
+void* realloc(void* p, u64 bytes);
+void  free(void* p);
+void  memcpy(void* dst, void* src, u64 n);
+```
+
+`free` is the canonical raw-memory deallocator. There is no `del` alias and no
+built-in `.delete()` method. Structs may define their own cleanup methods as
+ordinary user-defined functions:
+
+```grim
+fn delete(Array* a): void {
+    free(a.items);
+    a.items = null;
+    a.count = 0;
+    a.capacity = 0;
+}
+
+array.delete();
+```
+
+Raw allocations are not reclaimed automatically. Managed strings are the
+exception: their storage is released at process exit as described above.
+
+### Defer
+
+`defer` registers a statement to execute when the enclosing lexical block exits,
+including exits caused by `return`, `break`, or `continue`. Deferred statements
+execute in LIFO order. A function body is a block, so a top-level defer acts as
+function-exit cleanup.
+
+The return expression is evaluated before deferred cleanup runs. A deferred
+statement cannot contain control flow that leaves the deferred block, and
+nested `defer` statements are rejected. Variable declarations must be placed in
+a nested block inside a defer, not used directly as the deferred statement.
+
+### Switch
+
+`switch (value)` supports integer and enum values. Cases use C-like fallthrough
+unless `break` exits the switch; `default` is optional. Each case body is its
+own lexical scope. `break` targets the nearest loop or switch, while `continue`
+targets the nearest loop. Deferred statements run when their case scope exits,
+including on fallthrough, break, and return.
+
+Enum switches are checked for exhaustiveness: every distinct enum value must be
+covered unless a `default` clause is present. Enum case labels are constant
+members, written either qualified (`Mode.IDLE`) or contextually (`IDLE`).
+Duplicate case values and duplicate defaults are rejected.
+
+## Imports
+
+`import` is source inclusion, resolved in this order:
+
+1. relative to the importing file
+2. directories in `GRIM_INCLUDE_PATH`
+3. `/usr/include/grim`
+
+The `.grm` extension is optional. Import resolution is transitive, deduplicated,
+and checked for cycles. Declaration visibility follows the import path: a file
+may use declarations from every file reachable through its imports. A file that
+does not import a dependency (even if both share an importer) cannot see it.
+
+Files passed directly to `grimc` that are not themselves imported are treated
+as one root import group and can see each other and their transitive imports,
+preserving unity-build behavior. The generated C translation unit still uses
+one global namespace; there are no modules, namespaces, or conditional imports.
+
+## C Interop
+
+`extern fn` declares a C symbol without name mangling:
+
+```grim
+extern fn puts(cstr text): i32;
+```
+
+`cstr` is a pointer to UTF-8 bytes; `c"..."` creates a static C string literal.
+There is no implicit conversion between `string` and `cstr`. Use
+`string_to_cstr(s)` or `s.to_cstr()` to allocate a UTF-8 copy; the returned
+buffer is owned by the caller and must be released with `free`. Struct arguments
+are passed by value using the normal C-compatible layout, and bindings mirror C
+structs field-for-field.
+
+Compiler and linker flags are supplied with `--cflag`, `--ldflag`, or
+`--pkg-config`. Non-variadic callbacks are representable with function pointer
+types; C variadics and `va_list` are not. The raylib binding consequently
+covers all non-variadic API entries, leaving only the three variadic/`va_list`
+helpers omitted.
+
+## Standard Library
+
+The standard libraries are ordinary `.grm` files in `bindings/` and are
+installed into `/usr/include/grim` when desired.
+
+- `list`: generic `List<T>` with `add`, `reserve`, `get`, `set`, `clear`, and
+  `delete`. The container is implemented with `alloc`/`realloc`/`free`.
+- `strings`: string search, trimming, replacement, case conversion, splitting,
+  joining, and related helpers. `split` returns `List<string>`.
+- `error`: standard `Error` codes, generic `Result<T>`, and `error_name`.
+- `file`: small `open`/`read`/`write`/`close` API with explicit `.ok`/`.error`
+  status.
+- `obj`: Wavefront OBJ parsing with positions, texture coordinates, faces, and
+  material groups. Materials/textures are handled by the consumer; `.error`
+  reports load failures.
+- `hashmap`: generic open-addressing `HashMap<K, V>` with explicit hash/equality
+  callback functions.
+- `math`: `f32` C math bindings and common scalar helpers.
+- `perlin`: deterministic 2D/3D Perlin noise and fBm helpers.
+- `sort`: in-place sorting algorithms for `List<T>`, plus string sort helpers.
+- `raylib`: a full raylib 6.2 binding for non-variadic APIs, including
+  representable callbacks.
+- `math` and other small libraries are provided as source files when needed.
+
+The standard library is optional. Users can write their own `Vec<T>`, parsers,
+or bindings using the same low-level primitives and generic facilities.
+
+## Error Model
+
+Compilation errors are reported with source locations and a caret line. There
+are no exceptions or implicit error propagation. The optional `error` library
+defines an `Error` enum and a generic `Result<T>` with explicit status
+return values; callers check `.ok`/`.error` and use `error_name(...)` for
+diagnostics. File handles and OBJ loads expose `.error`, and failed operations
+may also return empty strings or null pointers.
+
+## Deliberate Limitations
+
+The current implementation deliberately omits:
+
+- bounds checking, null safety, and memory safety guarantees
+- tracing GC, reference counting, implicit RAII destructors, and exceptions
+  (explicit scope cleanup via `defer` is supported)
+- `do-while`, unions, and general C-style variadics
+- modules, namespaces, conditional compilation, and a package manager
+- traits/constraints, explicit generic type arguments at call sites, and
+  generic method blocks
+- runtime type values or reflection
+
+These are implementation boundaries, not hidden behavior. The C-like core and
+small optional libraries are intended to remain inspectable and replaceable.

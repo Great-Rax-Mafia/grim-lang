@@ -1,0 +1,56 @@
+// Standard error codes and a generic Result<T> value.
+//
+//   import error
+//
+//   Result<i32> value = result_ok(42);
+//   Result<i32> missing = result_err(0, Error.NOT_FOUND);
+//   if (value.ok) { println(value.value); }
+//
+// Result<T> carries a success flag, a value, and an Error code. The helpers are
+// generic; result_err takes a fallback value so T can be inferred. There is no
+// exception system and no implicit error propagation operator.
+
+enum Error {
+    NONE = 0,
+    IO,
+    NOT_FOUND,
+    INVALID_DATA,
+    OUT_OF_MEMORY,
+    INVALID_ARGUMENT,
+    UNSUPPORTED,
+};
+
+struct Result<T> {
+    bool ok;
+    T value;
+    Error error;
+};
+
+fn result_ok<T>(T value): Result<T> {
+    Result<T> result = { true, value, Error.NONE };
+    return result;
+}
+
+fn result_err<T>(T fallback, Error error): Result<T> {
+    Result<T> result = { false, fallback, error };
+    return result;
+}
+
+fn is_ok<T>(Result<T>* result): bool {
+    return result.ok;
+}
+
+fn is_err<T>(Result<T>* result): bool {
+    return !result.ok;
+}
+
+fn error_name(Error error): string {
+    if (error == Error.NONE) { return "none"; }
+    if (error == Error.IO) { return "io"; }
+    if (error == Error.NOT_FOUND) { return "not_found"; }
+    if (error == Error.INVALID_DATA) { return "invalid_data"; }
+    if (error == Error.OUT_OF_MEMORY) { return "out_of_memory"; }
+    if (error == Error.INVALID_ARGUMENT) { return "invalid_argument"; }
+    if (error == Error.UNSUPPORTED) { return "unsupported"; }
+    return "unknown";
+}

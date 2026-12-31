@@ -1,0 +1,17 @@
+// Python-like file I/O. Run from the repository root:
+//
+//   ./grimc --run examples/file_io.grm
+//
+import "../bindings/file.grm"
+
+fn main() {
+    File file = open("examples/file_io.txt");
+    if (!file.ok) {
+        println("could not open examples/file_io.txt");
+        return;
+    }
+
+    string content = file.read();
+    print(content);
+    file.close();
+}

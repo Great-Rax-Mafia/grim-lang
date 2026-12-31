@@ -1,0 +1,30 @@
+import "../bindings/strings.grm"
+import "../bindings/list.grm"
+
+fn main() {
+    string greeting = "hello";
+    greeting.append(", world");
+    println(greeting);
+    println(greeting.length());
+
+    string slice = greeting.substring(0, 5);
+    println(slice);
+
+    greeting.set("héllo 🌍");
+    println(greeting);
+    println(greeting[1]);
+
+    string copy = greeting.clone();
+    println(copy.equals(greeting));
+
+    greeting.clear();
+    println(greeting.length());
+
+    string csv = "a,b,,c,";
+    List<string> parts = csv.split(",");
+    println(parts.count);
+    println(parts.items[0], "|", parts.items[1], "|",
+            parts.items[2], "|", parts.items[3], "|", parts.items[4]);
+    println(parts.join(" / "));
+    parts.delete();
+}

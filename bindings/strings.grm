@@ -1,0 +1,172 @@
+// String utilities for GrimLang.
+//
+//   import list
+//   import strings
+//
+//   string input = "a,b,c";
+//   List<string> parts = input.split(",");
+//   println(parts.count);       // 3
+//   println(parts.items[0]);    // a
+//   println(parts.join(" | ")); // a | b | c
+//   parts.delete();
+//
+// Split returns a generic List<string>; the list array is freed by delete() and
+// the strings themselves are reclaimed by the runtime at exit.
+
+import list
+
+fn strings_is_space(char c): bool {
+    return c == ' ' || c == '\t' || c == '\n' || c == '\r';
+}
+
+fn find(string* s, string needle, i64 start = 0): i64 {
+    string text = *s;
+    if (start < 0) { start = 0; }
+    u64 ustart = (u64)start;
+    u64 nlen = needle.length();
+    if (ustart > text.length()) { return -1; }
+    if (nlen == 0) { return (i64)ustart; }
+    if (nlen > text.length() - ustart) { return -1; }
+
+    u64 i = ustart;
+    while (i + nlen <= text.length()) {
+        bool match = true;
+        u64 j = 0;
+        while (j < nlen) {
+            if (text[i + j] != needle[j]) {
+                match = false;
+                break;
+            }
+            j += 1;
+        }
+        if (match) { return (i64)i; }
+        i += 1;
+    }
+    return -1;
+}
+
+fn contains(string* s, string needle): bool {
+    return s.find(needle, 0) >= 0;
+}
+
+fn starts_with(string* s, string prefix): bool {
+    string text = *s;
+    if (text.length() < prefix.length()) { return false; }
+    u64 i = 0;
+    while (i < prefix.length()) {
+        if (text[i] != prefix[i]) { return false; }
+        i += 1;
+    }
+    return true;
+}
+
+fn ends_with(string* s, string suffix): bool {
+    string text = *s;
+    if (text.length() < suffix.length()) { return false; }
+    u64 offset = text.length() - suffix.length();
+    u64 i = 0;
+    while (i < suffix.length()) {
+        if (text[offset + i] != suffix[i]) { return false; }
+        i += 1;
+    }
+    return true;
+}
+
+fn trim(string* s): string {
+    string text = *s;
+    u64 a = 0;
+    u64 b = text.length();
+    while (a < b && strings_is_space(text[a])) { a += 1; }
+    while (b > a && strings_is_space(text[b - 1])) { b -= 1; }
+    return text.substring(a, b - a);
+}
+
+fn trim_left(string* s): string {
+    string text = *s;
+    u64 a = 0;
+    while (a < text.length() && strings_is_space(text[a])) { a += 1; }
+    return text.substring(a, text.length() - a);
+}
+
+fn trim_right(string* s): string {
+    string text = *s;
+    u64 b = text.length();
+    while (b > 0 && strings_is_space(text[b - 1])) { b -= 1; }
+    return text.substring(0, b);
+}
+
+fn split(string* s, string sep): List<string> {
+    List<string> out;
+    if (sep.length() == 0) {
+        add(&out, s.clone());
+        return out;
+    }
+
+    u64 start = 0;
+    while (true) {
+        i64 pos = s.find(sep, (i64)start);
+        if (pos < 0) {
+            add(&out, s.substring(start, s.length() - start));
+            break;
+        }
+        add(&out, s.substring(start, (u64)pos - start));
+        start = (u64)pos + sep.length();
+    }
+    return out;
+}
+
+fn join(List<string>* list, string sep): string {
+    string out = "";
+    u64 i = 0;
+    while (i < list.count) {
+        if (i > 0) { out += sep; }
+        out += list.items[i];
+        i += 1;
+    }
+    return out;
+}
+
+fn replace(string* s, string old, string new): string {
+    if (old.length() == 0) { return s.clone(); }
+
+    string out = "";
+    u64 start = 0;
+    while (true) {
+        i64 pos = s.find(old, (i64)start);
+        if (pos < 0) {
+            out += s.substring(start, s.length() - start);
+            break;
+        }
+        out += s.substring(start, (u64)pos - start);
+        out += new;
+        start = (u64)pos + old.length();
+    }
+    return out;
+}
+
+// ASCII-only case conversion. Full Unicode case mapping is not implemented.
+fn to_upper(string* s): string {
+    string out = s.clone();
+    u64 i = 0;
+    while (i < out.length()) {
+        char c = out[i];
+        if (c >= 'a' && c <= 'z') {
+            out[i] = (char)(c - 32);
+        }
+        i += 1;
+    }
+    return out;
+}
+
+fn to_lower(string* s): string {
+    string out = s.clone();
+    u64 i = 0;
+    while (i < out.length()) {
+        char c = out[i];
+        if (c >= 'A' && c <= 'Z') {
+            out[i] = (char)(c + 32);
+        }
+        i += 1;
+    }
+    return out;
+}

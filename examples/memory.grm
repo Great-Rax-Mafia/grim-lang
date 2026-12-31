@@ -1,0 +1,23 @@
+struct Node {
+    i32 value;
+    Node* next;
+};
+
+fn main() {
+    Node* head = alloc(sizeof(Node));
+    head.value = 10;
+    head.next = alloc(sizeof(Node));
+    head.next.value = 20;
+    head.next.next = null;
+
+    i32 sum = 0;
+    Node* it = head;
+    while (it != null) {
+        sum += it.value;
+        it = it.next;
+    }
+    println(sum);
+
+    free(head.next);
+    free(head);
+}

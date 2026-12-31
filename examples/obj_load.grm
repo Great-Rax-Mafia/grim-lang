@@ -1,0 +1,29 @@
+// Load a Wavefront OBJ and inspect its vertex/triangle data.
+// Run from the repository root:
+//
+//   ./grimc --run examples/obj_load.grm
+//
+import "../bindings/obj.grm"
+
+fn main() {
+    Obj model = load_obj("examples/obj_sample.obj");
+    if (model.vertex_count == 0) {
+        println("could not load OBJ");
+        return;
+    }
+
+    println("vertices:  ", model.vertex_count);
+    println("triangles: ", model.triangle_count);
+
+    println("vertex 0:  ",
+            model.positions[0], " ",
+            model.positions[1], " ",
+            model.positions[2]);
+
+    println("triangle 0: ",
+            model.indices[0], " ",
+            model.indices[1], " ",
+            model.indices[2]);
+
+    model.delete();
+}

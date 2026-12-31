@@ -1,0 +1,14 @@
+// Deterministic 2D/3D Perlin noise and fBm examples.
+import "../bindings/perlin.grm"
+
+fn main() {
+    println("perlin2(0, 0)   = ", perlin2(0.0, 0.0));
+    println("perlin2(0.5, 0.5) = ", perlin2(0.5, 0.5));
+    println("perlin2(-1.25, 2.75) = ", perlin2(-1.25, 2.75));
+
+    println("perlin3(0.1, 0.2, 0.3) = ", perlin3(0.1, 0.2, 0.3));
+    println("perlin3(-2.5, 1.5, 0.25) = ", perlin3(-2.5, 1.5, 0.25));
+
+    println("fbm2 = ", fbm2(3.25, -1.5, 5));
+    println("fbm3 = ", fbm3(3.25, -1.5, 0.75, 4));
+}

@@ -1,0 +1,39 @@
+import ../bindings/raylib.grm
+
+fn main() {
+    SetConfigFlags(FLAG_WINDOW_RESIZABLE);
+    InitWindow(800, 450, c"GrimLang + raylib");
+    if (!IsWindowReady()) {
+        println("could not initialize a raylib window");
+        return;
+    }
+    SetTargetFPS(60);
+
+    f32 x = 400.0;
+    f32 y = 225.0;
+    f32 speed = 300.0;
+
+    while (!WindowShouldClose()) {
+        f32 dt = GetFrameTime();
+
+        if (IsKeyDown(KEY_RIGHT)) { x += speed * dt; }
+        if (IsKeyDown(KEY_LEFT)) { x -= speed * dt; }
+        if (IsKeyDown(KEY_UP)) { y -= speed * dt; }
+        if (IsKeyDown(KEY_DOWN)) { y += speed * dt; }
+
+        Vector2 mouse = GetMousePosition();
+
+        BeginDrawing();
+        ClearBackground(RAYWHITE);
+
+        DrawText(c"GrimLang + raylib", 20, 20, 20, DARKGRAY);
+        DrawText(c"Arrow keys move the box", 20, 50, 20, GRAY);
+        DrawRectangle((i32)(x - 25.0), (i32)(y - 25.0), 50, 50, MAROON);
+        DrawCircleV(mouse, 8.0, BLUE);
+        DrawFPS(700, 20);
+
+        EndDrawing();
+    }
+
+    CloseWindow();
+}

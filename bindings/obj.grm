@@ -1,0 +1,415 @@
+// Minimal Wavefront OBJ loader.
+//
+// Reads vertex positions (`v`), texture coordinates (`vt`), and faces (`f`).
+// Faces are triangulated with a fan; `f v/vt/vn` tokens keep both the vertex
+// and texture-coordinate indices. Normals and materials are currently ignored.
+//
+//   import obj
+//
+//   Obj model = load_obj("model.obj");
+//   println(model.vertex_count, " vertices, ", model.triangle_count, " triangles");
+//   println(model.positions[0], " ", model.positions[1], " ", model.positions[2]);
+//   model.delete();
+
+import file
+import error
+
+struct Obj {
+    f32* positions;       // 3 floats per vertex
+    i32 vertex_count;
+    f32* texcoords;       // 2 floats per texture coordinate
+    i32 texcoord_count;
+    i32* indices;         // 3 vertex indices per triangle
+    i32* uv_indices;      // 3 texture-coordinate indices per triangle
+    i32* triangle_materials;  // material index per triangle (-1 = none)
+    i32 index_count;
+    i32 triangle_count;
+
+    string* material_names;   // usemtl names, in first-seen order
+    i32 material_count;
+    string mtllib;            // mtllib filename from the OBJ
+    string base_dir;          // directory containing the OBJ
+    Error error;              // Error.NONE on success
+};
+
+fn obj_is_digit(char c): bool {
+    return c >= '0' && c <= '9';
+}
+
+fn obj_is_space(char c): bool {
+    return c == ' ' || c == '\t' || c == '\r';
+}
+
+fn obj_starts_with(string s, string prefix): bool {
+    if (s.length() < prefix.length()) { return false; }
+    for (u64 i = 0; i < prefix.length(); i++) {
+        if (s[i] != prefix[i]) { return false; }
+    }
+    return true;
+}
+
+fn obj_trim(string s): string {
+    u64 a = 0;
+    u64 b = s.length();
+    while (a < b && (s[a] == ' ' || s[a] == '\t' || s[a] == '\r')) { a += 1; }
+    while (b > a && (s[b - 1] == ' ' || s[b - 1] == '\t' || s[b - 1] == '\r')) { b -= 1; }
+    return s.substring(a, b - a);
+}
+
+fn obj_skip_spaces(string text, i32* p): void {
+    i32 n = (i32)text.length();
+    while (*p < n && obj_is_space(text[*p])) {
+        *p += 1;
+    }
+}
+
+fn obj_skip_line(string text, i32* p): void {
+    i32 n = (i32)text.length();
+    while (*p < n && text[*p] != '\n') {
+        *p += 1;
+    }
+    if (*p < n) {
+        *p += 1;
+    }
+}
+
+fn obj_parse_f32(string text, i32* p): f32 {
+    i32 n = (i32)text.length();
+    obj_skip_spaces(text, p);
+
+    f32 sign = 1.0;
+    if (*p < n && text[*p] == '-') {
+        sign = -1.0;
+        *p += 1;
+    } else if (*p < n && text[*p] == '+') {
+        *p += 1;
+    }
+
+    f32 value = 0.0;
+    while (*p < n && obj_is_digit(text[*p])) {
+        value = value * 10.0 + (f32)(text[*p] - '0');
+        *p += 1;
+    }
+
+    if (*p < n && text[*p] == '.') {
+        *p += 1;
+        f32 place = 0.1;
+        while (*p < n && obj_is_digit(text[*p])) {
+            value = value + (f32)(text[*p] - '0') * place;
+            place = place * 0.1;
+            *p += 1;
+        }
+    }
+
+    if (*p < n && (text[*p] == 'e' || text[*p] == 'E')) {
+        *p += 1;
+        i32 exp_sign = 1;
+        if (*p < n && text[*p] == '-') {
+            exp_sign = -1;
+            *p += 1;
+        } else if (*p < n && text[*p] == '+') {
+            *p += 1;
+        }
+        i32 exp = 0;
+        while (*p < n && obj_is_digit(text[*p])) {
+            exp = exp * 10 + (i32)(text[*p] - '0');
+            *p += 1;
+        }
+        for (i32 i = 0; i < exp; i++) {
+            if (exp_sign > 0) {
+                value = value * 10.0;
+            } else {
+                value = value / 10.0;
+            }
+        }
+    }
+
+    return sign * value;
+}
+
+fn obj_parse_i32(string text, i32* p): i32 {
+    i32 n = (i32)text.length();
+    obj_skip_spaces(text, p);
+
+    i32 sign = 1;
+    if (*p < n && text[*p] == '-') {
+        sign = -1;
+        *p += 1;
+    } else if (*p < n && text[*p] == '+') {
+        *p += 1;
+    }
+
+    i32 value = 0;
+    while (*p < n && obj_is_digit(text[*p])) {
+        value = value * 10 + (i32)(text[*p] - '0');
+        *p += 1;
+    }
+    return sign * value;
+}
+
+fn obj_push_vertex(Obj* obj, f32 x, f32 y, f32 z, i32* cap): void {
+    i32 need = (obj.vertex_count + 1) * 3;
+    if (need > *cap) {
+        i32 next = *cap ? *cap * 2 : 256;
+        while (next < need) {
+            next = next * 2;
+        }
+        obj.positions = (f32*)realloc(obj.positions, (u64)next * sizeof(f32));
+        *cap = next;
+    }
+    obj.positions[obj.vertex_count * 3 + 0] = x;
+    obj.positions[obj.vertex_count * 3 + 1] = y;
+    obj.positions[obj.vertex_count * 3 + 2] = z;
+    obj.vertex_count += 1;
+}
+
+fn obj_push_texcoord(Obj* obj, f32 u, f32 v, i32* cap): void {
+    i32 need = (obj.texcoord_count + 1) * 2;
+    if (need > *cap) {
+        i32 next = *cap ? *cap * 2 : 256;
+        while (next < need) {
+            next = next * 2;
+        }
+        obj.texcoords = (f32*)realloc(obj.texcoords, (u64)next * sizeof(f32));
+        *cap = next;
+    }
+    obj.texcoords[obj.texcoord_count * 2 + 0] = u;
+    obj.texcoords[obj.texcoord_count * 2 + 1] = v;
+    obj.texcoord_count += 1;
+}
+
+fn obj_material_index(Obj* obj, string name, i32* cap): i32 {
+    for (i32 i = 0; i < obj.material_count; i++) {
+        if (obj.material_names[i].equals(name)) {
+            return i;
+        }
+    }
+    if (obj.material_count >= *cap) {
+        i32 next = *cap ? *cap * 2 : 16;
+        obj.material_names = (string*)realloc(obj.material_names,
+                                              (u64)next * sizeof(string));
+        *cap = next;
+    }
+    obj.material_names[obj.material_count] = name;
+    obj.material_count += 1;
+    return obj.material_count - 1;
+}
+
+fn obj_push_triangle(Obj* obj, i32 a, i32 b, i32 c,
+                     i32 ta, i32 tb, i32 tc, i32 material,
+                     i32* cap, i32* uv_cap, i32* mat_cap): void {
+    i32 need = obj.index_count + 3;
+    if (need > *cap) {
+        i32 next = *cap ? *cap * 2 : 768;
+        while (next < need) {
+            next = next * 2;
+        }
+        obj.indices = (i32*)realloc(obj.indices, (u64)next * sizeof(i32));
+        *cap = next;
+    }
+    if (need > *uv_cap) {
+        i32 next = *uv_cap ? *uv_cap * 2 : 768;
+        while (next < need) {
+            next = next * 2;
+        }
+        obj.uv_indices = (i32*)realloc(obj.uv_indices, (u64)next * sizeof(i32));
+        *uv_cap = next;
+    }
+    obj.indices[obj.index_count + 0] = a;
+    obj.indices[obj.index_count + 1] = b;
+    obj.indices[obj.index_count + 2] = c;
+    obj.uv_indices[obj.index_count + 0] = ta;
+    obj.uv_indices[obj.index_count + 1] = tb;
+    obj.uv_indices[obj.index_count + 2] = tc;
+    if (obj.triangle_count + 1 > *mat_cap) {
+        i32 next = *mat_cap ? *mat_cap * 2 : 256;
+        while (next < obj.triangle_count + 1) {
+            next = next * 2;
+        }
+        obj.triangle_materials = (i32*)realloc(obj.triangle_materials,
+                                               (u64)next * sizeof(i32));
+        *mat_cap = next;
+    }
+    obj.triangle_materials[obj.triangle_count] = material;
+    obj.index_count += 3;
+    obj.triangle_count += 1;
+}
+
+fn load_obj(string path): Obj {
+    Obj obj;
+    File file = open(path);
+    if (!file.ok) {
+        obj.error = Error.IO;
+        return obj;
+    }
+    string text = file.read();
+    file.close();
+
+    i32 vertex_cap = 0;
+    i32 texcoord_cap = 0;
+    i32 index_cap = 0;
+    i32 uv_cap = 0;
+    i32 mat_cap = 0;
+    i32 material_cap = 0;
+    i32 current_material = -1;
+
+    i32 last_slash = -1;
+    for (i32 i = 0; i < (i32)path.length(); i++) {
+        if (path[i] == '/') { last_slash = i; }
+    }
+    if (last_slash >= 0) {
+        obj.base_dir = path.substring(0, last_slash);
+    } else {
+        obj.base_dir = ".";
+    }
+
+    // If the OBJ has no mtllib line, derive a same-basename .mtl filename.
+    i32 name_start = last_slash + 1;
+    i32 dot = -1;
+    for (i32 i = name_start; i < (i32)path.length(); i++) {
+        if (path[i] == '.') { dot = i; }
+    }
+    if (dot > name_start) {
+        obj.mtllib = path.substring(name_start, dot - name_start) + ".mtl";
+    } else {
+        obj.mtllib = path.substring(name_start, (i32)path.length() - name_start) + ".mtl";
+    }
+
+    i32 n = (i32)text.length();
+    i32 p = 0;
+
+    while (p < n) {
+        obj_skip_spaces(text, &p);
+        if (p >= n) {
+            break;
+        }
+
+        char c = text[p];
+        if (c == '#' || c == '\n') {
+            obj_skip_line(text, &p);
+            continue;
+        }
+
+        // mtllib file.mtl
+        if (obj_starts_with(text.substring(p, 6), "mtllib") && p + 6 < n &&
+            (text[p + 6] == ' ' || text[p + 6] == '\t')) {
+            p += 6;
+            while (p < n && (text[p] == ' ' || text[p] == '\t')) { p += 1; }
+            i32 start = p;
+            while (p < n && text[p] != '\n' && text[p] != '\r') { p += 1; }
+            obj.mtllib = obj_trim(text.substring(start, p - start));
+            obj_skip_line(text, &p);
+            continue;
+        }
+
+        // usemtl material_name
+        if (obj_starts_with(text.substring(p, 6), "usemtl") && p + 6 < n &&
+            (text[p + 6] == ' ' || text[p + 6] == '\t')) {
+            p += 6;
+            while (p < n && (text[p] == ' ' || text[p] == '\t')) { p += 1; }
+            i32 start = p;
+            while (p < n && text[p] != '\n' && text[p] != '\r') { p += 1; }
+            string name = obj_trim(text.substring(start, p - start));
+            if (name.length() > 0) {
+                current_material = obj_material_index(&obj, name, &material_cap);
+            }
+            obj_skip_line(text, &p);
+            continue;
+        }
+
+        // vt u v
+        if ((c == 'v' || c == 'V') && p + 2 < n &&
+            (text[p + 1] == 't' || text[p + 1] == 'T') &&
+            (text[p + 2] == ' ' || text[p + 2] == '\t')) {
+            p += 2;
+            f32 u = obj_parse_f32(text, &p);
+            f32 v = obj_parse_f32(text, &p);
+            obj_push_texcoord(&obj, u, v, &texcoord_cap);
+            obj_skip_line(text, &p);
+            continue;
+        }
+
+        // v x y z
+        if ((c == 'v' || c == 'V') && p + 1 < n &&
+            (text[p + 1] == ' ' || text[p + 1] == '\t')) {
+            p += 1;
+            f32 x = obj_parse_f32(text, &p);
+            f32 y = obj_parse_f32(text, &p);
+            f32 z = obj_parse_f32(text, &p);
+            obj_push_vertex(&obj, x, y, z, &vertex_cap);
+            obj_skip_line(text, &p);
+            continue;
+        }
+
+        // f a b c [d ...]
+        if ((c == 'f' || c == 'F') && p + 1 < n &&
+            (text[p + 1] == ' ' || text[p + 1] == '\t')) {
+            p += 1;
+            i32 face[16];
+            i32 face_uv[16];
+            i32 count = 0;
+            while (p < n && text[p] != '\n' && count < 16) {
+                obj_skip_spaces(text, &p);
+                if (p >= n || text[p] == '\n' || text[p] == '#') {
+                    break;
+                }
+                i32 idx = obj_parse_i32(text, &p);
+                i32 uv_idx = -1;
+                if (p < n && text[p] == '/') {
+                    p += 1;
+                    if (p < n && text[p] != '/' && !obj_is_space(text[p])) {
+                        i32 raw_uv = obj_parse_i32(text, &p);
+                        if (raw_uv > 0) {
+                            uv_idx = raw_uv - 1;
+                        } else if (raw_uv < 0) {
+                            uv_idx = obj.texcoord_count + raw_uv;
+                        }
+                    }
+                }
+                if (idx < 0) {
+                    idx = obj.vertex_count + idx;
+                } else if (idx > 0) {
+                    idx = idx - 1;
+                }
+                face[count] = idx;
+                face_uv[count] = uv_idx;
+                count += 1;
+                // Skip the remaining /vt/vn fields.
+                while (p < n && text[p] != '\n' && !obj_is_space(text[p])) {
+                    p += 1;
+                }
+            }
+            for (i32 i = 1; i + 1 < count; i++) {
+                obj_push_triangle(&obj, face[0], face[i], face[i + 1],
+                                  face_uv[0], face_uv[i], face_uv[i + 1],
+                                  current_material, &index_cap, &uv_cap, &mat_cap);
+            }
+            obj_skip_line(text, &p);
+            continue;
+        }
+
+        obj_skip_line(text, &p);
+    }
+
+    return obj;
+}
+
+fn delete(Obj* obj): void {
+    free(obj.positions);
+    free(obj.texcoords);
+    free(obj.indices);
+    free(obj.uv_indices);
+    free(obj.triangle_materials);
+    free(obj.material_names);
+    obj.positions = null;
+    obj.texcoords = null;
+    obj.indices = null;
+    obj.uv_indices = null;
+    obj.triangle_materials = null;
+    obj.material_names = null;
+    obj.vertex_count = 0;
+    obj.texcoord_count = 0;
+    obj.index_count = 0;
+    obj.triangle_count = 0;
+    obj.material_count = 0;
+}

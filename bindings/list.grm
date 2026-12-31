@@ -1,0 +1,54 @@
+// Generic dynamic array.
+//
+//   import list
+//
+//   List<string> names;
+//   names.add("Ada");
+//   println(names[0]);
+//   println(names.count);
+//   names.delete();
+//
+// The array owns its backing buffer; call delete() when finished. Elements are
+// copied by value, like C structs. There is no hidden GC or destructor.
+
+struct List<T> {
+    @T* items;
+    u64 count;
+    u64 capacity;
+};
+
+fn reserve<T>(List<T>* list, u64 capacity): void {
+    if (capacity <= list.capacity) {
+        return;
+    }
+    list.items = (T*)realloc(list.items, capacity * sizeof(T));
+    list.capacity = capacity;
+}
+
+fn add<T>(List<T>* list, T item): void {
+    if (list.count >= list.capacity) {
+        u64 next = list.capacity ? list.capacity * 2 : 8;
+        reserve(list, next);
+    }
+    list.items[list.count] = item;
+    list.count += 1;
+}
+
+fn get<T>(List<T>* list, u64 index): T {
+    return list.items[index];
+}
+
+fn set<T>(List<T>* list, u64 index, T item): void {
+    list.items[index] = item;
+}
+
+fn clear<T>(List<T>* list): void {
+    list.count = 0;
+}
+
+fn delete<T>(List<T>* list): void {
+    free(list.items);
+    list.items = null;
+    list.count = 0;
+    list.capacity = 0;
+}

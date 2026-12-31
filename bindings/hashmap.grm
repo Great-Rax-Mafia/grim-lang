@@ -1,0 +1,255 @@
+// Generic open-addressing hash map.
+//
+//   import hashmap
+//
+//   HashMap<string, i32> map;
+//   map.init(hash_string, equal_string);
+//   map.put("one", 1);
+//   println(map.get("one", 0));
+//   map.delete();
+//
+// The map stores hash: fn(K): u64 and equal: fn(K, K): bool callbacks, so any
+// key type can be used by providing matching functions. Keys and values are
+// copied by value; the map does not own strings or pointed-to data.
+//
+// Keys must not be mutated after insertion, and hash/equal must be consistent:
+// if equal(a, b) is true, hash(a) and hash(b) must be equal.
+
+struct HashMapEntry<K, V> {
+    K key;
+    V value;
+    bool used;
+    bool deleted;
+};
+
+struct HashMap<K, V> {
+    HashMapEntry<K, V>* entries;
+    u64 count;
+    u64 capacity;
+    u64 occupied;  // used + deleted slots
+    fn(K): u64 hash;
+    fn(K, K): bool equal;
+};
+
+fn init<K, V>(HashMap<K, V>* map, fn(K): u64 hash, fn(K, K): bool equal, u64 capacity = 16): void {
+    if (map.entries != null) {
+        free(map.entries);
+    }
+    map.entries = null;
+    map.count = 0;
+    map.capacity = 0;
+    map.occupied = 0;
+    map.hash = hash;
+    map.equal = equal;
+    if (capacity > 0) {
+        reserve(map, capacity);
+    }
+}
+
+fn _hashmap_insert<K, V>(HashMap<K, V>* map, K key, V value): void {
+    u64 mask = map.capacity - 1;
+    u64 index = map.hash(key) & mask;
+    while (true) {
+        HashMapEntry<K, V>* entry = &map.entries[index];
+        if (!entry.used) {
+            entry.key = key;
+            entry.value = value;
+            entry.used = true;
+            entry.deleted = false;
+            map.count += 1;
+            map.occupied += 1;
+            return;
+        }
+        index = (index + 1) & mask;
+    }
+}
+
+fn reserve<K, V>(HashMap<K, V>* map, u64 capacity): void {
+    if (capacity <= map.capacity) {
+        return;
+    }
+    u64 new_capacity = 4;
+    while (new_capacity < capacity) {
+        new_capacity *= 2;
+    }
+
+    HashMapEntry<K, V>* old_entries = map.entries;
+    u64 old_capacity = map.capacity;
+
+    map.entries = (HashMapEntry<K, V>*)alloc(
+        new_capacity * sizeof(HashMapEntry<K, V>)
+    );
+    map.capacity = new_capacity;
+    map.count = 0;
+    map.occupied = 0;
+
+    for (u64 i = 0; i < old_capacity; i++) {
+        if (old_entries[i].used && !old_entries[i].deleted) {
+            _hashmap_insert(map, old_entries[i].key, old_entries[i].value);
+        }
+    }
+    if (old_entries != null) {
+        free(old_entries);
+    }
+}
+
+fn put<K, V>(HashMap<K, V>* map, K key, V value): void {
+    if (map.capacity == 0 || (map.occupied + 1) * 4 >= map.capacity * 3) {
+        u64 next_capacity = map.capacity ? map.capacity * 2 : 8;
+        reserve(map, next_capacity);
+    }
+
+    u64 mask = map.capacity - 1;
+    u64 index = map.hash(key) & mask;
+    u64 first_deleted = map.capacity;
+
+    while (true) {
+        HashMapEntry<K, V>* entry = &map.entries[index];
+        if (!entry.used && !entry.deleted) {
+            u64 target = index;
+            bool reused = false;
+            if (first_deleted != map.capacity) {
+                target = first_deleted;
+                reused = true;
+            }
+            HashMapEntry<K, V>* slot = &map.entries[target];
+            slot.key = key;
+            slot.value = value;
+            slot.used = true;
+            slot.deleted = false;
+            map.count += 1;
+            if (!reused) {
+                map.occupied += 1;
+            }
+            return;
+        }
+        if (entry.used && map.equal(key, entry.key)) {
+            entry.value = value;
+            return;
+        }
+        if (entry.deleted && first_deleted == map.capacity) {
+            first_deleted = index;
+        }
+        index = (index + 1) & mask;
+    }
+}
+
+fn get<K, V>(HashMap<K, V>* map, K key, V fallback): V {
+    if (map.capacity == 0) {
+        return fallback;
+    }
+    u64 mask = map.capacity - 1;
+    u64 index = map.hash(key) & mask;
+    while (true) {
+        HashMapEntry<K, V>* entry = &map.entries[index];
+        if (!entry.used && !entry.deleted) {
+            return fallback;
+        }
+        if (entry.used && map.equal(key, entry.key)) {
+            return entry.value;
+        }
+        index = (index + 1) & mask;
+    }
+}
+
+fn has<K, V>(HashMap<K, V>* map, K key): bool {
+    if (map.capacity == 0) {
+        return false;
+    }
+    u64 mask = map.capacity - 1;
+    u64 index = map.hash(key) & mask;
+    while (true) {
+        HashMapEntry<K, V>* entry = &map.entries[index];
+        if (!entry.used && !entry.deleted) {
+            return false;
+        }
+        if (entry.used && map.equal(key, entry.key)) {
+            return true;
+        }
+        index = (index + 1) & mask;
+    }
+}
+
+fn remove<K, V>(HashMap<K, V>* map, K key): bool {
+    if (map.capacity == 0) {
+        return false;
+    }
+    u64 mask = map.capacity - 1;
+    u64 index = map.hash(key) & mask;
+    while (true) {
+        HashMapEntry<K, V>* entry = &map.entries[index];
+        if (!entry.used && !entry.deleted) {
+            return false;
+        }
+        if (entry.used && map.equal(key, entry.key)) {
+            entry.used = false;
+            entry.deleted = true;
+            map.count -= 1;
+            return true;
+        }
+        index = (index + 1) & mask;
+    }
+}
+
+fn clear<K, V>(HashMap<K, V>* map): void {
+    if (map.entries == null) {
+        return;
+    }
+    for (u64 i = 0; i < map.capacity; i++) {
+        map.entries[i].used = false;
+        map.entries[i].deleted = false;
+    }
+    map.count = 0;
+    map.occupied = 0;
+}
+
+fn delete<K, V>(HashMap<K, V>* map): void {
+    if (map.entries != null) {
+        free(map.entries);
+    }
+    map.entries = null;
+    map.count = 0;
+    map.capacity = 0;
+    map.occupied = 0;
+}
+
+// ---------------------------------------------------------------- hash helpers
+
+fn hash_u64(u64 x): u64 {
+    x ^= x >> 33;
+    x *= 16777619;
+    x ^= x >> 29;
+    return x;
+}
+
+fn hash_u32(u32 x): u64 {
+    return hash_u64((u64)x);
+}
+
+fn hash_i32(i32 x): u64 {
+    return hash_u64((u64)x);
+}
+
+fn hash_i64(i64 x): u64 {
+    return hash_u64((u64)x);
+}
+
+fn hash_pointer(void* p): u64 {
+    return hash_u64((u64)p);
+}
+
+fn hash_string(string s): u64 {
+    u64 h = 2166136261;
+    for (u64 i = 0; i < s.length(); i++) {
+        h ^= (u64)s[i];
+        h *= 16777619;
+    }
+    return h;
+}
+
+fn equal_u64(u64 a, u64 b): bool { return a == b; }
+fn equal_u32(u32 a, u32 b): bool { return a == b; }
+fn equal_i32(i32 a, i32 b): bool { return a == b; }
+fn equal_i64(i64 a, i64 b): bool { return a == b; }
+fn equal_pointer(void* a, void* b): bool { return a == b; }
+fn equal_string(string a, string b): bool { return a.equals(b); }
