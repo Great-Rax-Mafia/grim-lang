@@ -6,8 +6,9 @@ files.
 ## Features
 
 - syntax highlighting for types, keywords (including `enum`, `switch`, `case`,
-  `default`, and `defer`), `@` indexed-field markers, function-pointer types,
-  imports, `extern`, `nullptr`, `cstr`/`c"..."` literals, functions, methods,
+  `default`, and `defer`), generic type parameters, `@` indexed-field markers,
+  function-pointer types, imports, `extern`, `nullptr`, `cstr`/`c"..."`
+  literals, functions, methods,
   fields, strings, chars, numbers, comments, and operators;
 - `//` and `/* ... */` comments;
 - bracket matching, auto-closing pairs, and indentation for `{ }`;
