@@ -177,6 +177,14 @@
     "declarations": {
       "patterns": [
         {
+          "match": "@",
+          "name": "storage.modifier.attribute.grim"
+        },
+        {
+          "match": "\\bfn(?=\\s*\\()",
+          "name": "storage.type.function.grim"
+        },
+        {
           "match": "\\b(fn)\\s+([A-Za-z_][A-Za-z0-9_]*)",
           "captures": {
             "1": {
@@ -195,6 +203,17 @@
             },
             "2": {
               "name": "entity.name.type.struct.grim"
+            }
+          }
+        },
+        {
+          "match": "\\b(enum)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.enum.grim"
+            },
+            "2": {
+              "name": "entity.name.type.enum.grim"
             }
           }
         },
@@ -220,7 +239,7 @@
     "keywords": {
       "patterns": [
         {
-          "match": "\\b(if|else|while|for|return|break|continue)\\b",
+          "match": "\\b(if|else|switch|case|default|while|for|return|defer|break|continue)\\b",
           "name": "keyword.control.grim"
         },
         {
@@ -228,7 +247,7 @@
           "name": "keyword.control.import.grim"
         },
         {
-          "match": "\\b(extern|struct|fn)\\b",
+          "match": "\\b(extern|struct|enum|fn)\\b",
           "name": "storage.type.grim"
         },
         {
@@ -326,7 +345,7 @@
     "punctuation": {
       "patterns": [
         {
-          "match": "[{}()\\[\\];,.]",
+          "match": "[{}()\\[\\];,.@]",
           "name": "punctuation.grim"
         }
       ]
@@ -368,6 +387,10 @@
         },
         {
           "match": "\\b[A-Z]\\b(?=\\s+[a-z_][A-Za-z0-9_]*)",
+          "name": "support.type.grim"
+        },
+        {
+          "match": "\\b[A-Z]\\b(?=\\s*\\*)",
           "name": "support.type.grim"
         }
       ]
